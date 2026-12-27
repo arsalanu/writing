@@ -1,0 +1,96 @@
+---
+import 'katex/dist/katex.min.css';
+import '../styles/tokens.css';
+import '../styles/base.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+  page?: 'home' | 'article';
+}
+
+const { title, description, page = 'home' } = Astro.props;
+const siteTitle = title ? `${title} — elephant in the room` : 'elephant in the room';
+const metaDesc = description || 'A blog about machine learning systems, takes, and other writing.';
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content={metaDesc} />
+  <meta name="generator" content={Astro.generator} />
+  <meta name="theme-color" content={'#FFFFFF'} />
+  <title>{siteTitle}</title>
+  <link rel="icon" href={`${import.meta.env.BASE_URL}favicon.svg`} type="image/svg+xml" />
+  <slot name="head" />
+</head>
+<body data-page={page}>
+  <slot />
+  <script is:inline>
+    // Right-click a display equation to copy its LaTeX source.
+    (function () {
+      var menu;
+      var source = '';
+
+      function latexFor(target) {
+        if (!(target instanceof Element)) return '';
+        var block = target.closest('.katex-display');
+        var annotation = block && block.querySelector('annotation[encoding="application/x-tex"]');
+        return annotation && annotation.textContent ? annotation.textContent.trim() : '';
+      }
+
+      function hide() {
+        if (menu) menu.classList.remove('is-visible');
+        source = '';
+      }
+
+      function ensureMenu() {
+        if (menu) return menu;
+        menu = document.createElement('div');
+        menu.className = 'latex-source-menu';
+        menu.setAttribute('role', 'menu');
+        menu.innerHTML = '<button type="button" role="menuitem">Copy LaTeX source</button>';
+        document.body.appendChild(menu);
+        var button = menu.querySelector('button');
+        button.addEventListener('click', function () {
+          var text = source;
+          var done = function () {
+            button.textContent = 'Copied';
+            setTimeout(function () {
+              button.textContent = 'Copy LaTeX source';
+              hide();
+            }, 420);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, done);
+          } else {
+            done();
+          }
+        });
+        return menu;
+      }
+
+      document.addEventListener('contextmenu', function (event) {
+        var latex = latexFor(event.target);
+        if (!latex) return hide();
+        event.preventDefault();
+        var m = ensureMenu();
+        source = latex;
+        m.classList.add('is-visible');
+        var rect = m.getBoundingClientRect();
+        m.style.left = Math.max(8, Math.min(event.clientX, innerWidth - rect.width - 8)) + 'px';
+        m.style.top = Math.max(8, Math.min(event.clientY, innerHeight - rect.height - 8)) + 'px';
+      });
+      document.addEventListener('click', function (event) {
+        if (menu && menu.contains(event.target)) return;
+        hide();
+      });
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') hide();
+      });
+      window.addEventListener('scroll', hide, true);
+    })();
+  </script>
+</body>
+</html>

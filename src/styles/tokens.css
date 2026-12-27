@@ -1,0 +1,44 @@
+/* Design tokens. The home page is always light; article pages can also
+   switch to the dark palette below (see ArticleLayout). */
+
+:root {
+  /* White article pages; a muted warm home page; slightly deeper pop-ups. */
+  --page: #FFFFFF;
+  --home: #d3c6ae;
+  --screen: #EAE4D9;
+  --code-bg: #F5F2EC;
+
+  --ink: #1D1A16;
+  --ink-soft: #4A433A;
+  --muted: #6F665A;
+  --rule: rgba(29, 26, 22, 0.12);
+  --rule-strong: rgba(29, 26, 22, 0.24);
+  --accent: #2F5597;
+
+  /* Point cloud — read by the renderer, so keep these as plain hex. */
+  --cloud-ink: #1f1d1a; 
+  --cloud-line: #928e8b;
+  --cloud-dust: #e7e3d9;
+
+  --font: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --gutter: clamp(10px, 2.4vw, 32px);
+  --measure: 70ch;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* Dark reading palette — only ever set on article pages. */
+:root[data-theme='dark'] {
+  color-scheme: dark;  
+  --page: #1B1A18;   
+  --screen: #262421; 
+  --code-bg: #24221F;
+
+  --ink: #E4DFD6;     
+  --ink-soft: #C2BBAF;
+  --muted: #958C7F;   
+  --rule: rgba(228, 223, 214, 0.12);
+  --rule-strong: rgba(228, 223, 214, 0.24);
+  --accent: #8EA9DA;  
+}

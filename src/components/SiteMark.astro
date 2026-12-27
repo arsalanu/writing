@@ -1,0 +1,150 @@
+---
+// Pixel elephant (16×12 grid, facing right) + site title. On the home page,
+// clicking the elephant sends it on a walk along the top of the screen.
+const BODY = [
+  '....BBBB........',
+  '..BBBBBBYYYBB...',
+  '.BBBBBBBYYYYBBB.',
+  '.BEBBBBBYYYYBBB.',
+  'BBBBBBBBYYYYBBBB',
+  'BBBBBBBBYYYBBBB.',
+  'BB..BBBBYYBBBBB.',
+  'BB..BBBBBBBBBBB.',
+  'BB...BBBBBBBBBB.',
+];
+// Two walk frames for the bottom three rows (legs + trunk tip).
+const LEGS_A = ['BB..YY.YY..YY.B.', 'B...YY.YY..YY...', 'BB..YY.YY..YY...'];
+const LEGS_B = ['BB..YY.YY..YY.B.', 'B...YY.YY..YY...', 'BB.YY...YY.YY...'];
+
+/** One SVG path per colour, merging horizontal runs; rows are mirrored. */
+function pathFor(rows: string[], colour: string, offsetY = 0) {
+  let d = '';
+  rows.forEach((row, y) => {
+    const r = [...row].reverse().join('');
+    for (let x = 0; x < r.length; x++) {
+      if (r[x] !== colour) continue;
+      const start = x;
+      while (r[x + 1] === colour) x++;
+      d += `M${start} ${y + offsetY}h${x - start + 1}v1h-${x - start + 1}z`;
+    }
+  });
+  return d;
+}
+
+const body = { blue: pathFor(BODY, 'B'), yellow: pathFor(BODY, 'Y'), eye: pathFor(BODY, 'E') };
+const legsA = { blue: pathFor(LEGS_A, 'B', 9), yellow: pathFor(LEGS_A, 'Y', 9) };
+const legsB = { blue: pathFor(LEGS_B, 'B', 9), yellow: pathFor(LEGS_B, 'Y', 9) };
+---
+<a class="site-mark" href={import.meta.env.BASE_URL} aria-label="elephant in the room — home">
+  <svg class="elephant" viewBox="0 0 16 12" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
+    <path class="e-blue" d={body.blue} />
+    <path class="e-yellow" d={body.yellow} />
+    <path class="e-eye" d={body.eye} />
+    <g class="e-legs e-legs-a">
+      <path class="e-blue" d={legsA.blue} />
+      <path class="e-yellow" d={legsA.yellow} />
+    </g>
+    <g class="e-legs e-legs-b">
+      <path class="e-blue" d={legsB.blue} />
+      <path class="e-yellow" d={legsB.yellow} />
+    </g>
+  </svg>
+  <span class="site-mark-title">elephant in the room</span>
+</a>
+
+<script>
+  // Home page only: click the elephant to send it walking off the right edge
+  // of the screen and back in from the left.
+  const elephant = document.querySelector<SVGSVGElement>('.site-mark .elephant');
+  elephant?.addEventListener('click', (event) => {
+    if (document.body.dataset.page !== 'home') return;
+    event.preventDefault();
+    if (elephant.classList.contains('is-walking')) return;
+
+    const track = elephant.closest('.frame-bar') ?? elephant.parentElement!;
+    const trackRect = track.getBoundingClientRect();
+    const rect = elephant.getBoundingClientRect();
+    const out = trackRect.right - rect.left + 24;
+    const back = rect.left - trackRect.left + rect.width + 24;
+    elephant.style.setProperty('--walk-out', `${Math.round(out)}px`);
+    elephant.style.setProperty('--walk-back', `${Math.round(back)}px`);
+
+    elephant.classList.add('is-walking');
+    // The leg loops never end, so the only animationend is the walk itself.
+    elephant.addEventListener('animationend', () => elephant.classList.remove('is-walking'), { once: true });
+  });
+</script>
+
+<style>
+  .site-mark {
+    position: relative;
+    z-index: 5;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    color: var(--ink);
+  }
+
+  .elephant {
+    flex: none;
+    width: 32px;
+    height: 24px;
+    overflow: visible;
+  }
+
+  :global(body[data-page='home']) .elephant { cursor: pointer; }
+
+  .e-blue { fill: #43747E; }
+  .e-yellow { fill: #C58A00; }
+  .e-eye { fill: #F6F1E7; }
+
+  .e-legs-b { visibility: hidden; }
+
+  .site-mark-title {
+    font-size: 0.9rem;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    line-height: 1;
+  }
+
+  /* ── Walk ─────────────────────────────────────────────────────────────
+     Moves in whole 2px "pixels" with a one-pixel bob; the legs swap
+     between two frames like an old sprite. */
+  .elephant.is-walking {
+    animation: elephant-walk 5.2s steps(12, end) both;
+  }
+
+  .elephant.is-walking .e-legs-a { animation: legs-a 0.32s steps(1, end) infinite; }
+  .elephant.is-walking .e-legs-b { animation: legs-b 0.32s steps(1, end) infinite; }
+
+  @keyframes legs-a {
+    0% { visibility: visible; }
+    50% { visibility: hidden; }
+  }
+
+  @keyframes legs-b {
+    0% { visibility: hidden; }
+    50% { visibility: visible; }
+  }
+
+  @keyframes elephant-walk {
+    0% { transform: translate(0, 0); opacity: 1; }
+    10% { transform: translate(calc(var(--walk-out) * 0.18), -2px); }
+    20% { transform: translate(calc(var(--walk-out) * 0.36), 0); }
+    30% { transform: translate(calc(var(--walk-out) * 0.54), -2px); }
+    40% { transform: translate(calc(var(--walk-out) * 0.72), 0); }
+    50% { transform: translate(calc(var(--walk-out) * 0.9), -2px); opacity: 1; }
+    55.9% { transform: translate(var(--walk-out), 0); opacity: 0; }
+    56% { transform: translate(calc(-1 * var(--walk-back)), 0); opacity: 0; }
+    62% { transform: translate(calc(-1 * var(--walk-back) * 0.84), -2px); opacity: 1; }
+    72% { transform: translate(calc(-1 * var(--walk-back) * 0.6), 0); }
+    82% { transform: translate(calc(-1 * var(--walk-back) * 0.36), -2px); }
+    92% { transform: translate(calc(-1 * var(--walk-back) * 0.12), 0); }
+    100% { transform: translate(0, 0); opacity: 1; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .elephant.is-walking,
+    .elephant.is-walking .e-legs { animation: none; }
+  }
+</style>

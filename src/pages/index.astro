@@ -1,0 +1,607 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SiteMark from '../components/SiteMark.astro';
+import { computeClusterLayout, type RawArticle } from '../lib/cluster-layout';
+import { formatArticleDate, getArticleCategory } from '../lib/article-meta';
+
+const articles = (await getCollection('articles', ({ data }) => !data.draft))
+  .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+
+const raw: RawArticle[] = articles.map((a) => ({
+  slug: a.id,
+  body: a.body ?? '',
+  data: {
+    title: a.data.title,
+    summary: a.data.summary,
+    tags: a.data.tags,
+    date: a.data.date,
+  },
+}));
+
+const clusterJson = JSON.stringify(computeClusterLayout(raw)).replace(/<\/script/gi, '<\\/script');
+
+const folders = ['technical', 'misc']
+  .map((name) => ({
+    name,
+    articles: articles.filter((a) => getArticleCategory(a.data.tags) === name),
+  }))
+  .filter((folder) => folder.articles.length > 0);
+---
+<BaseLayout page="home">
+  <script is:inline slot="head">
+    // Choose the initial view before first paint. Without JS the list shows.
+    (function () {
+      var view = 'cloud';
+      try {
+        var params = new URLSearchParams(location.search);
+        if (
+          params.get('view') === 'list' ||
+          matchMedia('(max-width: 640px)').matches ||
+          matchMedia('(prefers-reduced-motion: reduce)').matches
+        ) view = 'list';
+      } catch (e) {}
+      document.documentElement.setAttribute('data-view', view);
+    })();
+  </script>
+
+  <nav class="profiles" aria-label="Profiles">
+    <a href="https://www.linkedin.com/in/arsalanu/" aria-label="LinkedIn">
+      <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <circle cx="2.2" cy="2.2" r="1.8" />
+        <path d="M.6 5h3.2v10H.6zM6 5h3v1.4C10 5 11 4.7 12 4.7c2.6 0 3.5 1.6 3.5 4.5V15h-3.2V9.6c0-1.3-.4-2.1-1.5-2.1s-1.7.8-1.7 2.1V15H6z" />
+      </svg>
+    </a>
+    <a href="https://github.com/arsalanu" aria-label="GitHub">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M6 20c-3 1-3-1.5-4.5-2.5 2-.5 2.5 2 4.5 1l2-.5c.1-1 .5-1.7 1-2-4-.5-7-2-7-7 0-1.6.6-3 1.7-4.1C3.3 3.8 3.3 2.4 4 1c1.8 0 3.4 1 4.6 1.8a16 16 0 0 1 6.8 0C16.6 2 18.2 1 20 1c.7 1.4.7 2.8.3 3.9A5.8 5.8 0 0 1 22 9c0 5-3 6.5-7 7 .7.6 1 1.5 1 2.8V23H8v-3.5z" />
+      </svg>
+    </a>
+  </nav>
+
+  <div class="frame">
+    <header class="frame-bar">
+      <div class="masthead">
+        <SiteMark />
+        <p>a general dump of mostly unpolished notes and thoughts</p>
+      </div>
+      <button class="mode-toggle" type="button" data-mode-toggle aria-pressed="false" aria-label="Show the index of articles">
+        <span class="mode-toggle-ring" aria-hidden="true"></span>
+      </button>
+    </header>
+
+    <main class="screen">
+      <div class="screen-view screen-cloud" data-cloud tabindex="0" aria-label="Point cloud of articles. Use arrow keys to move between articles and Enter to open one.">
+        <noscript><p class="screen-note label">the point cloud needs javascript</p></noscript>
+      </div>
+
+      <div class="screen-view screen-list" data-list>
+        <h1 class="visually-hidden">Index of articles</h1>
+        <ul class="tree">
+          {folders.map((folder) => (
+            <li>
+              <details class="folder" open>
+                <summary class="folder-row">
+                  <svg class="folder-caret" viewBox="0 0 5 3" shape-rendering="crispEdges" aria-hidden="true">
+                    <path d="M0 0h5v1h-5zM1 1h3v1h-3zM2 2h1v1h-1z" />
+                  </svg>
+                  <span class="folder-name">{folder.name}</span>
+                  <span class="folder-count">{folder.articles.length}</span>
+                </summary>
+                <ul class="entries">
+                  {folder.articles.map((article) => (
+                    <li>
+                      <a
+                        class="entry"
+                        href={`${import.meta.env.BASE_URL}articles/${article.id}/`}
+                        data-entry
+                        data-title={article.data.title}
+                        data-summary={article.data.summary}
+                      >
+                        <span class="entry-title">{article.data.title}</span>
+                        {article.data.summary && <span class="visually-hidden">— {article.data.summary}</span>}
+                        <time class="entry-date" datetime={article.data.date.toISOString()}>
+                          {formatArticleDate(article.data.date)}
+                        </time>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </li>
+          ))}
+        </ul>
+        <div class="list-card hover-card" data-list-card aria-hidden="true" hidden></div>
+      </div>
+    </main>
+  </div>
+
+  <script type="application/json" id="cluster-data" is:inline set:html={clusterJson}></script>
+</BaseLayout>
+
+<script>
+  import type { ClusterInstance, ClusterNode } from '../scripts/cluster';
+
+  type View = 'cloud' | 'list';
+
+  const root = document.documentElement;
+  const toggle = document.querySelector<HTMLButtonElement>('[data-mode-toggle]')!;
+  const cloudEl = document.querySelector<HTMLElement>('[data-cloud]')!;
+  const listEl = document.querySelector<HTMLElement>('[data-list]')!;
+  const listCard = document.querySelector<HTMLElement>('[data-list-card]')!;
+  const data: ClusterNode[] = JSON.parse(document.getElementById('cluster-data')?.textContent || '[]');
+
+  let cluster: ClusterInstance | null = null;
+  let cloudAvailable = true;
+
+  const currentView = (): View => (root.getAttribute('data-view') === 'cloud' ? 'cloud' : 'list');
+
+  async function ensureCluster() {
+    if (cluster || !cloudAvailable) return;
+    const { initCluster, hasWebGL } = await import('../scripts/cluster');
+    if (!hasWebGL()) {
+      cloudAvailable = false;
+      toggle.hidden = true;
+      setView('list', false);
+      return;
+    }
+    cluster = initCluster({
+      container: cloudEl,
+      data,
+      onOpen: (node) => {
+        window.location.href = `${import.meta.env.BASE_URL}articles/${node.slug}/`;
+      },
+    });
+  }
+
+  function setView(view: View, updateUrl = true) {
+    root.setAttribute('data-view', view);
+    const isList = view === 'list';
+    toggle.setAttribute('aria-pressed', String(isList));
+    toggle.setAttribute('aria-label', isList ? 'Show the point cloud' : 'Show the index of articles');
+    if (updateUrl) {
+      const url = new URL(window.location.href);
+      if (isList) url.searchParams.set('view', 'list');
+      else url.searchParams.delete('view');
+      history.replaceState(null, '', url);
+    }
+    if (isList) {
+      cluster?.setActive(false);
+    } else {
+      hideListCard();
+      void ensureCluster().then(() => cluster?.setActive(true));
+    }
+  }
+
+  // ── Caption card for the directory tree ───────────────────────────────
+  let cardFor: HTMLElement | null = null;
+
+  function showListCard(entry: HTMLElement) {
+    if (cardFor === entry) return;
+    cardFor = entry;
+    const title = document.createElement('strong');
+    title.textContent = entry.dataset.title ?? '';
+    const summary = document.createElement('span');
+    summary.textContent = entry.dataset.summary ?? '';
+    listCard.replaceChildren(title);
+    if (summary.textContent) listCard.append(summary);
+    listCard.hidden = false;
+  }
+
+  function hideListCard() {
+    cardFor = null;
+    listCard.hidden = true;
+  }
+
+  // Position relative to the scrolling list, clamped inside the screen.
+  function placeListCard(x: number, y: number) {
+    const host = listEl.getBoundingClientRect();
+    const w = listCard.offsetWidth;
+    const h = listCard.offsetHeight;
+    let left = x - host.left + 16;
+    let top = y - host.top + 18;
+    if (left + w > host.width - 12) left = x - host.left - w - 16;
+    if (top + h > host.height - 12) top = y - host.top - h - 14;
+    listCard.style.transform = `translate(${Math.round(Math.max(12, left))}px, ${Math.round(top + listEl.scrollTop)}px)`;
+  }
+
+  listEl.addEventListener('pointerover', (e) => {
+    const entry = (e.target as Element).closest<HTMLElement>('[data-entry]');
+    if (entry) showListCard(entry);
+    else hideListCard();
+  });
+  listEl.addEventListener('pointermove', (e) => {
+    if (cardFor) placeListCard(e.clientX, e.clientY);
+  });
+  listEl.addEventListener('pointerleave', hideListCard);
+  listEl.addEventListener('focusin', (e) => {
+    const entry = (e.target as Element).closest<HTMLElement>('[data-entry]');
+    if (!entry) return hideListCard();
+    showListCard(entry);
+    const title = entry.querySelector('.entry-title')!.getBoundingClientRect();
+    placeListCard(title.left + 8, title.bottom - 10);
+  });
+  listEl.addEventListener('focusout', hideListCard);
+  listEl.addEventListener('scroll', hideListCard, { passive: true });
+
+  toggle.addEventListener('click', () => setView(currentView() === 'list' ? 'cloud' : 'list'));
+  setView(currentView(), false);
+</script>
+
+<style>
+  :global(body[data-page='home']) {
+    display: grid;
+    place-items: center;
+    height: 100dvh;
+    padding: clamp(12px, 6vmin, 96px);
+    padding-top: clamp(52px, 6vmin, 96px);
+    overflow: hidden;
+    background: var(--home);
+  }
+
+  /* ── Frame: the mark + toggle sit just above the screen's top edge ───── */
+  .frame {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0.7rem;
+    width: min(880px, 100%);
+    height: min(620px, 100%);
+  }
+
+  .frame-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+  }
+
+  .masthead {
+    display: grid;
+    justify-items: start;
+    padding-right: 1rem;
+  }
+
+  .masthead p {
+    margin: 0.15rem 0 0 calc(32px + 0.65rem);
+    color: var(--muted);
+    font-size: 0.74rem;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
+
+  .profiles {
+    position: fixed;
+    top: 10px;
+    right: 12px;
+    display: flex;
+    gap: 2px;
+  }
+
+  .profiles a {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 5px solid transparent;
+    border-radius: 50%;
+    background: var(--muted) padding-box;
+    color: var(--home);
+  }
+
+  .profiles a:hover,
+  .profiles a:focus-visible { background-color: var(--accent); }
+
+  .mode-toggle {
+    display: inline-flex;
+    align-items: center;
+    margin: -0.25rem;
+    padding: 0.25rem;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .mode-toggle-ring {
+    position: relative;
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid var(--ink);
+    border-radius: 50%;
+  }
+
+  .mode-toggle-ring::after {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    background: var(--ink);
+    transform: scale(0);
+    transition: transform 220ms var(--ease);
+  }
+
+  .mode-toggle:hover .mode-toggle-ring::after { transform: scale(0.45); }
+  .mode-toggle[aria-pressed='true'] .mode-toggle-ring::after { transform: scale(1); }
+
+  /* ── Screen ──────────────────────────────────────────────────────────── */
+  .screen {
+    position: relative;
+    display: grid;
+    grid-template: 1fr / 1fr;
+    min-height: 0;
+    border-top: 1px solid var(--rule);
+    background: var(--home);
+    overflow: hidden;
+  }
+
+  .screen-view {
+    grid-area: 1 / 1;
+    min-height: 0;
+    transition: opacity 260ms var(--ease), visibility 0s linear 260ms;
+  }
+
+  /* No JS (no data-view) → list. */
+  .screen-cloud { opacity: 0; visibility: hidden; }
+  :global(html[data-view='cloud']) .screen-cloud {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s;
+  }
+  :global(html[data-view='cloud']) .screen-list { opacity: 0; visibility: hidden; }
+
+  /* ── Hover card (cloud + tree) ───────────────────────────────────────── */
+  .screen :global(.hover-card) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    width: max-content;
+    max-width: 17rem;
+    padding: 0.6rem 0.75rem 0.65rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: 3px;
+    background: var(--screen);
+    box-shadow: 3px 3px 0 var(--rule);
+    pointer-events: none;
+  }
+
+  .screen :global(.hover-card strong) {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    color: var(--ink);
+    font-size: 0.82rem;
+    font-weight: 300;
+    line-height: 1.3;
+  }
+
+  .screen :global(.hover-card span) {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    color: var(--muted);
+    font-size: 0.76rem;
+    line-height: 1.4;
+  }
+
+  /* In the cloud, a square swatch in the sphere's own colour. */
+  .screen :global(.cloud-card strong)::before {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 6px;
+    background: var(--tint);
+    transform: translateY(-1px);
+  }
+
+  .screen :global(.cloud-card span) { padding-left: calc(6px + 0.5rem); }
+
+  /* ── Cloud ───────────────────────────────────────────────────────────── */
+  .screen-cloud {
+    position: relative;
+    overflow: hidden;
+    outline: none;
+  }
+
+  .screen-cloud :global(.cloud-canvas) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    cursor: grab;
+  }
+
+  .screen-cloud:global(.is-pointing) :global(.cloud-canvas) { cursor: pointer; }
+  .screen-cloud :global(.cloud-canvas:active) { cursor: grabbing; }
+
+  .screen-cloud :global(.cloud-labels) {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .screen-cloud :global(.cloud-label) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    max-width: 16rem;
+    margin-top: -0.5em;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.7rem;
+    font-weight: 400;
+    line-height: 1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: opacity 160ms;
+  }
+
+  .screen-cloud :global(.cloud-label.is-hidden) { opacity: 0; }
+
+  .screen-cloud:focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: 8px;
+    border: 1px dashed var(--rule-strong);
+    pointer-events: none;
+  }
+
+  .screen-note {
+    display: grid;
+    place-items: center;
+    height: 100%;
+  }
+
+  /* ── Directory tree (list view) ──────────────────────────────────────── */
+  .screen-list {
+    position: relative;
+    overflow-y: auto;
+    padding: clamp(1rem, 3vw, 1.75rem) clamp(0.9rem, 2.4vw, 1.5rem);
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule-strong) transparent;
+  }
+
+  .tree,
+  .entries {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tree { margin: 0; }
+
+  .tree > li + li { margin-top: 0.6rem; }
+
+  .folder { --folder-inset: 0.75rem; }
+
+  .folder-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem var(--folder-inset);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+
+  .folder-row::-webkit-details-marker { display: none; }
+
+  /* Offset the edges by one pixel block to step the four corners. */
+  .folder-row::before,
+  .folder-row::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    border: solid var(--rule-strong);
+  }
+
+  .folder-row::before { inset: 0 2px; border-width: 2px 0; }
+  .folder-row::after { inset: 2px 0; border-width: 0 2px; }
+
+  .folder-caret {
+    width: 10px;
+    height: 6px;
+    fill: var(--muted);
+    transition: transform 160ms var(--ease);
+  }
+
+  .folder:not([open]) .folder-caret { transform: rotate(-90deg); }
+
+  .folder-name {
+    font-size: 0.86rem;
+    font-weight: 700;
+  }
+
+  .folder-count {
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .folder-row:hover .folder-name { color: var(--accent); }
+
+  /* Tree branches: a vertical stem from the folder, an elbow into each entry. */
+  .entries {
+    --stem: calc(var(--folder-inset) + 5px);
+    padding-left: calc(var(--stem) + 0.9rem);
+  }
+
+  .entries li { position: relative; }
+
+  .entries li::before,
+  .entries li::after {
+    content: '';
+    position: absolute;
+    left: calc(-0.9rem);
+    border-color: var(--rule-strong);
+    border-style: solid;
+    border-width: 0;
+  }
+
+  .entries li::before {
+    top: 0;
+    bottom: 0;
+    border-left-width: 1px;
+  }
+
+  /* Elbows meet the first line of the title, even when it wraps. */
+  .entries li:last-child::before { bottom: auto; height: 0.9rem; }
+
+  .entries li::after {
+    top: 0.9rem;
+    width: 0.65rem;
+    border-top-width: 1px;
+  }
+
+  .entry {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    padding: 0.3rem 0;
+  }
+
+  .entry-title {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.88rem;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: color 140ms;
+  }
+
+  /* Dotted leader between title and date, like an old directory listing. */
+  .entry::after {
+    content: '';
+    order: 1;
+    flex: 1;
+    min-width: 1.5rem;
+    border-bottom: 1px dotted var(--rule-strong);
+    transform: translateY(-0.25em);
+  }
+
+  .entry-date {
+    order: 2;
+    color: var(--muted);
+    font-size: 0.74rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .entry:hover .entry-title,
+  .entry:focus-visible .entry-title { color: var(--accent); }
+  .entry:focus-visible { outline-offset: 2px; }
+
+  @media (max-width: 640px) {
+    .frame { height: 100%; }
+    .entry { flex-wrap: wrap; row-gap: 0; }
+    .entry::after { display: none; }
+    .entry-title { white-space: normal; }
+    .entry-date { flex-basis: 100%; }
+  }
+</style>
