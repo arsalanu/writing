@@ -2,24 +2,15 @@
 import { getCollection } from 'astro:content';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import SiteMark from '../components/SiteMark.astro';
-import { computeClusterLayout, type RawArticle } from '../lib/cluster-layout';
+import { computeClusterLayout } from '../lib/cluster-layout';
 import { formatArticleDate, getArticleCategory } from '../lib/article-meta';
 
 const articles = (await getCollection('articles', ({ data }) => !data.draft))
   .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
 
-const raw: RawArticle[] = articles.map((a) => ({
-  slug: a.id,
-  body: a.body ?? '',
-  data: {
-    title: a.data.title,
-    summary: a.data.summary,
-    tags: a.data.tags,
-    date: a.data.date,
-  },
-}));
-
-const clusterJson = JSON.stringify(computeClusterLayout(raw)).replace(/<\/script/gi, '<\\/script');
+const cluster = computeClusterLayout(articles);
+const tints = new Map(cluster.map((node) => [node.slug, node.tint]));
+const clusterJson = JSON.stringify(cluster).replace(/<\/script/gi, '<\\/script');
 
 const folders = ['technical', 'misc']
   .map((name) => ({
@@ -65,8 +56,16 @@ const folders = ['technical', 'misc']
         <SiteMark />
         <p>a general dump of mostly unpolished notes and thoughts</p>
       </div>
-      <button class="mode-toggle" type="button" data-mode-toggle aria-pressed="false" aria-label="Show the index of articles">
-        <span class="mode-toggle-ring" aria-hidden="true"></span>
+      <button class="mode-toggle" type="button" data-mode-toggle aria-label="view as list">
+        <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+          <circle cx="11" cy="11" r="10" />
+          <path class="list-icon" d="M6 7.5h10 M6 11h10 M6 14.5h10" />
+          <g class="cloud-icon" fill="currentColor" stroke="none">
+            <circle cx="8" cy="9" r="2" />
+            <circle cx="14.5" cy="10" r="1.5" />
+            <circle cx="11" cy="15" r="1.75" />
+          </g>
+        </svg>
       </button>
     </header>
 
@@ -94,10 +93,16 @@ const folders = ['technical', 'misc']
                       <a
                         class="entry"
                         href={`${import.meta.env.BASE_URL}articles/${article.id}/`}
+                        style={{ '--tint': tints.get(article.id) }}
                         data-entry
                         data-title={article.data.title}
                         data-summary={article.data.summary}
                       >
+                        <svg class="entry-point" viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true">
+                          <path fill="currentColor" d="M2 0h3v1h1v1h1v3H6v1H5v1H2V6H1V5H0V2h1V1h1z" />
+                          <path fill="white" opacity=".55" d="M2 1h2v1H2zM1 2h1v1H1z" />
+                          <path fill="black" opacity=".25" d="M6 3h1v2H6v1H5v1H2V6h2V5h1V4h1z" />
+                        </svg>
                         <span class="entry-title">{article.data.title}</span>
                         {article.data.summary && <span class="visually-hidden">— {article.data.summary}</span>}
                         <time class="entry-date" datetime={article.data.date.toISOString()}>
@@ -120,7 +125,9 @@ const folders = ['technical', 'misc']
 </BaseLayout>
 
 <script>
-  import type { ClusterInstance, ClusterNode } from '../scripts/cluster';
+  import type { ClusterNode } from '../lib/cluster-layout';
+  import type { ClusterInstance } from '../scripts/cluster';
+  import { showArticleCard } from '../scripts/article-card';
 
   type View = 'cloud' | 'list';
 
@@ -129,36 +136,31 @@ const folders = ['technical', 'misc']
   const cloudEl = document.querySelector<HTMLElement>('[data-cloud]')!;
   const listEl = document.querySelector<HTMLElement>('[data-list]')!;
   const listCard = document.querySelector<HTMLElement>('[data-list-card]')!;
-  const data: ClusterNode[] = JSON.parse(document.getElementById('cluster-data')?.textContent || '[]');
 
   let cluster: ClusterInstance | null = null;
-  let cloudAvailable = true;
+  const currentView = (): View => root.dataset.view === 'cloud' ? 'cloud' : 'list';
 
-  const currentView = (): View => (root.getAttribute('data-view') === 'cloud' ? 'cloud' : 'list');
-
-  async function ensureCluster() {
-    if (cluster || !cloudAvailable) return;
-    const { initCluster, hasWebGL } = await import('../scripts/cluster');
-    if (!hasWebGL()) {
-      cloudAvailable = false;
-      toggle.hidden = true;
-      setView('list', false);
-      return;
+  async function showCloud() {
+    if (!cluster) {
+      const { initCluster } = await import('../scripts/cluster');
+      // A reader can switch views while Three.js loads.
+      if (currentView() !== 'cloud') return;
+      const data: ClusterNode[] = JSON.parse(document.getElementById('cluster-data')!.textContent!);
+      cluster ??= initCluster({
+        container: cloudEl,
+        data,
+        onOpen: (node) => {
+          window.location.href = `${import.meta.env.BASE_URL}articles/${node.slug}/`;
+        },
+      });
     }
-    cluster = initCluster({
-      container: cloudEl,
-      data,
-      onOpen: (node) => {
-        window.location.href = `${import.meta.env.BASE_URL}articles/${node.slug}/`;
-      },
-    });
+    cluster.setActive(true);
   }
 
   function setView(view: View, updateUrl = true) {
-    root.setAttribute('data-view', view);
+    root.dataset.view = view;
     const isList = view === 'list';
-    toggle.setAttribute('aria-pressed', String(isList));
-    toggle.setAttribute('aria-label', isList ? 'Show the point cloud' : 'Show the index of articles');
+    toggle.setAttribute('aria-label', isList ? 'view as cloud' : 'view as list');
     if (updateUrl) {
       const url = new URL(window.location.href);
       if (isList) url.searchParams.set('view', 'list');
@@ -169,7 +171,11 @@ const folders = ['technical', 'misc']
       cluster?.setActive(false);
     } else {
       hideListCard();
-      void ensureCluster().then(() => cluster?.setActive(true));
+      showCloud().catch((error) => {
+        console.warn('Point cloud unavailable', error);
+        toggle.hidden = true;
+        setView('list', false);
+      });
     }
   }
 
@@ -179,13 +185,7 @@ const folders = ['technical', 'misc']
   function showListCard(entry: HTMLElement) {
     if (cardFor === entry) return;
     cardFor = entry;
-    const title = document.createElement('strong');
-    title.textContent = entry.dataset.title ?? '';
-    const summary = document.createElement('span');
-    summary.textContent = entry.dataset.summary ?? '';
-    listCard.replaceChildren(title);
-    if (summary.textContent) listCard.append(summary);
-    listCard.hidden = false;
+    showArticleCard(listCard, entry.dataset.title ?? '', entry.dataset.summary);
   }
 
   function hideListCard() {
@@ -291,6 +291,8 @@ const folders = ['technical', 'misc']
   .profiles a:focus-visible { background-color: var(--accent); }
 
   .mode-toggle {
+    position: relative;
+    flex: none;
     display: inline-flex;
     align-items: center;
     margin: -0.25rem;
@@ -300,26 +302,16 @@ const folders = ['technical', 'misc']
     cursor: pointer;
   }
 
-  .mode-toggle-ring {
-    position: relative;
-    width: 18px;
-    height: 18px;
-    border: 1.5px solid var(--ink);
-    border-radius: 50%;
+  .mode-toggle:is(:hover, :focus-visible) { color: var(--accent); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .mode-toggle svg { transition: transform 220ms var(--ease); }
+    .mode-toggle:is(:hover, :focus-visible) svg { transform: scale(1.15); }
+    .mode-toggle:active svg { transform: scale(0.95); }
   }
 
-  .mode-toggle-ring::after {
-    content: '';
-    position: absolute;
-    inset: 3px;
-    border-radius: 50%;
-    background: var(--ink);
-    transform: scale(0);
-    transition: transform 220ms var(--ease);
-  }
-
-  .mode-toggle:hover .mode-toggle-ring::after { transform: scale(0.45); }
-  .mode-toggle[aria-pressed='true'] .mode-toggle-ring::after { transform: scale(1); }
+  :global(html[data-view='cloud']) .cloud-icon,
+  :global(html[data-view='list']) .list-icon { display: none; }
 
   /* ── Screen ──────────────────────────────────────────────────────────── */
   .screen {
@@ -347,8 +339,9 @@ const folders = ['technical', 'misc']
   }
   :global(html[data-view='cloud']) .screen-list { opacity: 0; visibility: hidden; }
 
-  /* ── Hover card (cloud + tree) ───────────────────────────────────────── */
-  .screen :global(.hover-card) {
+  /* Shared by the point cloud, directory and view toggle. */
+  .screen :global(.hover-card),
+  .mode-toggle::after {
     position: absolute;
     top: 0;
     left: 0;
@@ -366,7 +359,24 @@ const folders = ['technical', 'misc']
     pointer-events: none;
   }
 
-  .screen :global(.hover-card strong) {
+  .mode-toggle::after {
+    content: attr(aria-label);
+    inset: auto auto 100% 100%;
+    padding: 0.25rem 0.45rem;
+    border-color: var(--rule);
+    box-shadow: 2px 2px 0 var(--rule);
+    visibility: hidden;
+  }
+
+  /* Flip above the left edge when the right gutter is too narrow. */
+  @media (max-width: 1100px) {
+    .mode-toggle::after { left: auto; right: 100%; }
+  }
+
+  .mode-toggle:is(:hover, :focus-visible)::after { visibility: visible; }
+
+  .screen :global(.hover-card strong),
+  .mode-toggle::after {
     display: flex;
     gap: 0.5rem;
     align-items: baseline;
@@ -472,8 +482,6 @@ const folders = ['technical', 'misc']
     list-style: none;
   }
 
-  .tree { margin: 0; }
-
   .tree > li + li { margin-top: 0.6rem; }
 
   .folder { --folder-inset: 0.75rem; }
@@ -503,6 +511,8 @@ const folders = ['technical', 'misc']
   .folder-row::before { inset: 0 2px; border-width: 2px 0; }
   .folder-row::after { inset: 2px 0; border-width: 0 2px; }
 
+  .folder[open] .folder-row { background: linear-gradient(var(--rule-strong) 0 0) bottom left / 2px 2px no-repeat; }
+
   .folder-caret {
     width: 10px;
     height: 6px;
@@ -513,11 +523,14 @@ const folders = ['technical', 'misc']
   .folder:not([open]) .folder-caret { transform: rotate(-90deg); }
 
   .folder-name {
+    font-family: var(--font-mono);
     font-size: 0.86rem;
     font-weight: 700;
   }
 
   .folder-count {
+    margin-left: auto;
+    font-family: var(--font-mono);
     color: var(--muted);
     font-size: 0.72rem;
     font-variant-numeric: tabular-nums;
@@ -525,45 +538,55 @@ const folders = ['technical', 'misc']
 
   .folder-row:hover .folder-name { color: var(--accent); }
 
-  /* Tree branches: a vertical stem from the folder, an elbow into each entry. */
+  /* Continue the left border down the tree without moving the article markers. */
   .entries {
-    --stem: calc(var(--folder-inset) + 5px);
-    padding-left: calc(var(--stem) + 0.9rem);
+    --trunk: 2px;
+    --branch: 40px;
+    --axis: 19px;
   }
 
   .entries li { position: relative; }
 
-  .entries li::before,
-  .entries li::after {
+  .entries li::before {
     content: '';
     position: absolute;
-    left: calc(-0.9rem);
-    border-color: var(--rule-strong);
-    border-style: solid;
-    border-width: 0;
+    inset: 0 auto 0 0;
+    width: var(--trunk);
+    background: var(--rule-strong);
   }
 
-  .entries li::before {
-    top: 0;
-    bottom: 0;
-    border-left-width: 1px;
-  }
-
-  /* Elbows meet the first line of the title, even when it wraps. */
-  .entries li:last-child::before { bottom: auto; height: 0.9rem; }
-
-  .entries li::after {
-    top: 0.9rem;
-    width: 0.65rem;
-    border-top-width: 1px;
-  }
+  .entries li:last-child::before { height: calc(var(--axis) + 1px); }
 
   .entry {
+    position: relative;
     display: flex;
     align-items: baseline;
     gap: 0.75rem;
-    padding: 0.3rem 0;
+    padding: 10px var(--folder-inset) 10px calc(var(--branch) + 16px);
   }
+
+  .entry::before {
+    content: '';
+    position: absolute;
+    left: var(--trunk);
+    top: calc(var(--axis) - 1px);
+    width: calc(var(--branch) - var(--trunk));
+    height: 2px;
+    background: var(--rule-strong);
+  }
+
+  .entry-point {
+    position: absolute;
+    left: calc(var(--branch) - 7px);
+    top: calc(var(--axis) - 7px);
+    width: 14px;
+    height: 14px;
+    color: var(--tint);
+    background: var(--home);
+  }
+
+  .entry:is(:hover, :focus-visible)::before { background: var(--tint); }
+  .entry:is(:hover, :focus-visible) .entry-point { transform: scale(1.28); }
 
   .entry-title {
     min-width: 0;
@@ -581,12 +604,14 @@ const folders = ['technical', 'misc']
     order: 1;
     flex: 1;
     min-width: 1.5rem;
-    border-bottom: 1px dotted var(--rule-strong);
+    height: 2px;
+    background: repeating-linear-gradient(to right, var(--rule) 0 2px, transparent 2px 8px);
     transform: translateY(-0.25em);
   }
 
   .entry-date {
     order: 2;
+    font-family: var(--font-mono);
     color: var(--muted);
     font-size: 0.74rem;
     font-variant-numeric: tabular-nums;
@@ -599,7 +624,8 @@ const folders = ['technical', 'misc']
 
   @media (max-width: 640px) {
     .frame { height: 100%; }
-    .entry { flex-wrap: wrap; row-gap: 0; }
+    .entries { --branch: 34px; }
+    .entry { flex-wrap: wrap; row-gap: 0; padding-right: 0; }
     .entry::after { display: none; }
     .entry-title { white-space: normal; }
     .entry-date { flex-basis: 100%; }

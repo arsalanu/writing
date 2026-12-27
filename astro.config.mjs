@@ -2,7 +2,6 @@ import { defineConfig } from 'astro/config';
 import expressiveCode from 'astro-expressive-code';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import remarkSmartypants from 'remark-smartypants';
 
 export default defineConfig({
   site: 'https://arsalanu.github.io',
@@ -31,8 +30,7 @@ export default defineConfig({
     }),
   ],
   markdown: {
-    remarkPlugins: [remarkMath, remarkSmartypants],
+    remarkPlugins: [remarkMath],
     rehypePlugins: [rehypeKatex],
-    smartypants: false,
   },
 });

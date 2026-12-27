@@ -1,22 +1,19 @@
 ---
+import type { CollectionEntry } from 'astro:content';
+import 'katex/dist/katex.min.css';
+import LatexMenu from '../components/LatexMenu.astro';
 import BaseLayout from './BaseLayout.astro';
 import SiteMark from '../components/SiteMark.astro';
 import '../styles/article.css';
 import { estimateReadingMinutes, formatArticleDate, formatReadingTime } from '../lib/article-meta';
 
 interface Props {
-  frontmatter: {
-    title: string;
-    date: Date | string;
-    updated?: Date | string;
-    summary: string;
-  };
+  frontmatter: CollectionEntry<'articles'>['data'];
   body?: string;
 }
 
 const { frontmatter, body = '' } = Astro.props;
-const date = new Date(frontmatter.date);
-const updated = frontmatter.updated ? new Date(frontmatter.updated) : null;
+const { date, updated } = frontmatter;
 const readingTime = formatReadingTime(estimateReadingMinutes(body));
 ---
 <BaseLayout title={frontmatter.title} description={frontmatter.summary} page="article">
@@ -66,6 +63,7 @@ const readingTime = formatReadingTime(estimateReadingMinutes(body));
       <a class="label" href={import.meta.env.BASE_URL}>back to the room</a>
     </footer>
   </main>
+  <LatexMenu />
 </BaseLayout>
 
 <script>

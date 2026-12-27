@@ -1,38 +1,20 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-
-export interface ClusterNode {
-  slug: string;
-  title: string;
-  summary: string;
-  tags: string[];
-  date: string;
-  wordCount: number;
-  x: number;
-  y: number;
-  z: number;
-  neighbors: number[];
-}
+import type { ClusterNode } from '../lib/cluster-layout';
+import { showArticleCard } from './article-card';
 
 interface InitOptions {
   container: HTMLElement;
   data: ClusterNode[];
-  onOpen?: (node: ClusterNode) => void;
+  onOpen: (node: ClusterNode) => void;
 }
 
 export interface ClusterInstance {
   setActive(active: boolean): void;
-  destroy(): void;
 }
 
 /** CSS pixels per rendered pixel — the size of one "screen pixel". */
 const PIXEL = 3;
-
-/**
- * Sphere colours run along the layout's principal axis, so neighbouring
- * (semantically similar) articles share a hue without imposing categories.
- */
-const PALETTE = ['#3B5F95', '#4A8A8C', '#7D9A58', '#C99E3A'];
 
 const SPHERE_VERTEX = /* glsl */ `
   attribute float size;
@@ -100,12 +82,6 @@ const token = (name: string, fallback: string) =>
 /** A THREE.Color whose components hold the sRGB values of `hex` as written. */
 const srgb = (hex: string) => new THREE.Color(hex).convertLinearToSRGB();
 
-function paletteAt(t: number): THREE.Color {
-  const scaled = Math.min(Math.max(t, 0), 1) * (PALETTE.length - 1);
-  const i = Math.min(Math.floor(scaled), PALETTE.length - 2);
-  return srgb(PALETTE[i]).lerp(srgb(PALETTE[i + 1]), scaled - i);
-}
-
 export function initCluster({ container, data, onOpen }: InitOptions): ClusterInstance {
   const colors = {
     ink: srgb(token('--cloud-ink', '#2A2620')),
@@ -155,21 +131,15 @@ export function initCluster({ container, data, onOpen }: InitOptions): ClusterIn
   const sizeFor = (wc: number) =>
     maxWc === minWc ? 0.085 : 0.065 + Math.sqrt((wc - minWc) / (maxWc - minWc)) * 0.04;
 
-  const xs = data.map((d) => d.x);
-  const minX = Math.min(...xs);
-  const spanX = Math.max(Math.max(...xs) - minX, 1e-6);
-
   const positions = new Float32Array(data.length * 3);
   const sizes = new Float32Array(data.length);
   const heats = new Float32Array(data.length);
   const tints = new Float32Array(data.length * 3);
-  const tintCss: string[] = [];
   data.forEach((d, i) => {
     positions.set([d.x, d.y, d.z], i * 3);
     sizes[i] = sizeFor(d.wordCount);
-    const tint = paletteAt((d.x - minX) / spanX);
+    const tint = srgb(d.tint);
     tints.set([tint.r, tint.g, tint.b], i * 3);
-    tintCss.push(`rgb(${Math.round(tint.r * 255)} ${Math.round(tint.g * 255)} ${Math.round(tint.b * 255)})`);
   });
 
   const sphereGeometry = new THREE.BufferGeometry();
@@ -359,10 +329,6 @@ export function initCluster({ container, data, onOpen }: InitOptions): ClusterIn
   let dragging = false;
   let downX = 0;
   let downY = 0;
-  const order = data
-    .map((d, i) => ({ i, t: Date.parse(d.date) }))
-    .sort((a, b) => b.t - a.t)
-    .map((o) => o.i);
 
   function setFocus(i: number) {
     if (i === focused) return;
@@ -374,14 +340,7 @@ export function initCluster({ container, data, onOpen }: InitOptions): ClusterIn
       return;
     }
     const d = data[i];
-    const title = document.createElement('strong');
-    title.style.setProperty('--tint', tintCss[i]);
-    title.textContent = d.title;
-    const summary = document.createElement('span');
-    summary.textContent = d.summary;
-    card.replaceChildren(title);
-    if (summary.textContent) card.append(summary);
-    card.hidden = false;
+    showArticleCard(card, d.title, d.summary, d.tint);
     cardW = card.offsetWidth;
     cardH = card.offsetHeight;
     placeCard();
@@ -400,20 +359,21 @@ export function initCluster({ container, data, onOpen }: InitOptions): ClusterIn
     dragging = false;
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
     const hit = pick(e.clientX, e.clientY);
-    if (hit >= 0) onOpen?.(data[hit]);
+    if (hit >= 0) onOpen(data[hit]);
   }
   function onPointerLeave() {
     dragging = false;
     setFocus(-1);
   }
   function onKeyDown(e: KeyboardEvent) {
-    const pos = order.indexOf(focused);
+    // The home page already supplies articles in newest-first order.
+    if (!data.length) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-      setFocus(order[(pos + 1) % order.length]);
+      setFocus((focused + 1) % data.length);
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-      setFocus(order[(pos - 1 + order.length) % order.length]);
+      setFocus(focused <= 0 ? data.length - 1 : focused - 1);
     } else if (e.key === 'Enter' && focused >= 0) {
-      onOpen?.(data[focused]);
+      onOpen(data[focused]);
     } else if (e.key === 'Escape') {
       setFocus(-1);
     } else {
@@ -463,8 +423,7 @@ export function initCluster({ container, data, onOpen }: InitOptions): ClusterIn
   }
 
   resize();
-  const ro = new ResizeObserver(resize);
-  ro.observe(container);
+  new ResizeObserver(resize).observe(container);
   document.fonts?.ready.then(measureLabels);
   frame();
 
@@ -475,32 +434,5 @@ export function initCluster({ container, data, onOpen }: InitOptions): ClusterIn
       if (active && !raf) frame();
       if (!active) setFocus(-1);
     },
-    destroy() {
-      active = false;
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-      canvasEl.removeEventListener('pointermove', onPointerMove);
-      canvasEl.removeEventListener('pointerdown', onPointerDown);
-      canvasEl.removeEventListener('pointerup', onPointerUp);
-      canvasEl.removeEventListener('pointerleave', onPointerLeave);
-      container.removeEventListener('keydown', onKeyDown);
-      container.removeEventListener('blur', onBlur);
-      controls.dispose();
-      labelLayer.remove();
-      card.remove();
-      canvasEl.remove();
-      for (const g of [sphereGeometry, linkGeometry, floorGeometry]) g.dispose();
-      for (const m of [sphereMaterial, linkMaterial, floorMaterial]) m.dispose();
-      renderer.dispose();
-    },
   };
-}
-
-export function hasWebGL(): boolean {
-  try {
-    const test = document.createElement('canvas');
-    return !!(window.WebGLRenderingContext && (test.getContext('webgl2') || test.getContext('webgl')));
-  } catch {
-    return false;
-  }
 }
