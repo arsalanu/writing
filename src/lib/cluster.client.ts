@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { ClusterNode } from '../lib/cluster-layout';
-import { showArticleCard } from './article-card';
+import type { ClusterNode } from './cluster-layout';
+import { showArticleCard } from './article-card.client';
 
 interface InitOptions {
   container: HTMLElement;

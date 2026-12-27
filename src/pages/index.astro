@@ -1,6 +1,6 @@
 ---
 import { getCollection } from 'astro:content';
-import BaseLayout from '../layouts/BaseLayout.astro';
+import BaseLayout from '../components/BaseLayout.astro';
 import SiteMark from '../components/SiteMark.astro';
 import { computeClusterLayout } from '../lib/cluster-layout';
 import { formatArticleDate, getArticleCategory } from '../lib/article-meta';
@@ -126,8 +126,8 @@ const folders = ['technical', 'misc']
 
 <script>
   import type { ClusterNode } from '../lib/cluster-layout';
-  import type { ClusterInstance } from '../scripts/cluster';
-  import { showArticleCard } from '../scripts/article-card';
+  import type { ClusterInstance } from '../lib/cluster.client';
+  import { showArticleCard } from '../lib/article-card.client';
 
   type View = 'cloud' | 'list';
 
@@ -142,7 +142,7 @@ const folders = ['technical', 'misc']
 
   async function showCloud() {
     if (!cluster) {
-      const { initCluster } = await import('../scripts/cluster');
+      const { initCluster } = await import('../lib/cluster.client');
       // A reader can switch views while Three.js loads.
       if (currentView() !== 'cloud') return;
       const data: ClusterNode[] = JSON.parse(document.getElementById('cluster-data')!.textContent!);
